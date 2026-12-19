@@ -139,6 +139,45 @@ def _pillar_chart(stats) -> str:
     return _bars(rows, top, None, "Buying signals per 1,000 people reached, by content pillar")
 
 
+def _wa_section(conn: sqlite3.Connection, agent_id: str, start: datetime, end: datetime) -> str:
+    s, e = start.isoformat(), end.isoformat()
+    acts = conn.execute(
+        """SELECT action, status, COUNT(*) n FROM wa_actions WHERE agent_id=? AND created_at>=?
+           AND created_at<? GROUP BY action, status""", (agent_id, s, e)).fetchall()
+    if not acts:
+        return ""
+    count = {(r["action"], r["status"]): r["n"] for r in acts}
+    mins = [
+        (datetime.fromisoformat(r["first_contact_at"]) - datetime.fromisoformat(r["done_at"]))
+        .total_seconds() / 60
+        for r in conn.execute(
+            """SELECT a.done_at, l.first_contact_at FROM wa_actions a JOIN leads l
+               ON l.agent_id=a.agent_id AND l.lead_id=a.lead_id
+               WHERE a.agent_id=? AND a.action='agent_alert' AND a.status='done'
+               AND a.created_at>=? AND a.created_at<? AND l.first_contact_at IS NOT NULL""",
+            (agent_id, s, e))]
+    mins = sorted(m for m in mins if m >= 0)
+    med = mins[len(mins) // 2] if mins else None
+    failed = conn.execute(
+        """SELECT COUNT(*) FROM wa_messages WHERE agent_id=? AND direction='out'
+           AND status='failed' AND created_at>=? AND created_at<?""", (agent_id, s, e)).fetchone()[0]
+    opted = conn.execute(
+        "SELECT COUNT(*) FROM leads WHERE agent_id=? AND status='opted_out'", (agent_id,)).fetchone()[0]
+    tiles = [
+        (_fmt(count.get(("agent_alert", "done"), 0)), "lead alerts sent"),
+        (_fmt(count.get(("agent_reminder", "done"), 0)), "reminders sent"),
+        ("n/a" if med is None else f"{med:,.0f} min", "median alert to call"),
+        (_fmt(opted), "leads opted out"),
+        (_fmt(failed), "messages failed"),
+    ]
+    tiles_html = "".join(f'<div class="tile"><div class="v">{E(v)}</div><div class="l">{E(l)}</div></div>'
+                         for v, l in tiles)
+    return ("<h2>WhatsApp handoff</h2><p class=\"note\">Every consenting lead gets a WhatsApp "
+            "message naming you, and you get an alert with their number. Your button taps "
+            "(Called, No answer, Not interested) update this report automatically.</p>"
+            f'<div class="tiles">{tiles_html}</div>')
+
+
 def build(conn: sqlite3.Connection, agent_id: str, days: int = 30,
           base_url: str | None = None, synthetic: bool = False) -> str:
     agent = dict(conn.execute("SELECT * FROM agents WHERE agent_id=?", (agent_id,)).fetchone())
@@ -253,6 +292,8 @@ with little data they lean on the benchmark, so one lucky week does not mislead.
 <h2>Leads waiting for a call</h2>
 <p>{speed_line}</p>
 {'<div class="scroll"><table><thead><tr><th>Lead</th><th>Phone</th><th>Product</th><th>From</th><th class=r>Waiting</th><th>Consent to market</th></tr></thead><tbody>' + lead_rows + '</tbody></table></div>' if lead_rows else '<p class="ok">Every lead has been contacted.</p>'}
+
+{_wa_section(conn, agent_id, start, end)}
 
 <h2>Recent buying comments: reply, then move to DM</h2>
 {'<div class="scroll"><table><thead><tr><th>Comment</th><th>Platform</th><th>When</th></tr></thead><tbody>' + ''.join(f"<tr><td class=wrap>{E(r['text'])}</td><td>{E(r['platform'])}</td><td class=num>{E(r['created_at'][:16].replace('T', ' '))}</td></tr>" for r in hot_unreplied) + '</tbody></table></div>' if hot_unreplied else '<p class="note">No buying comments logged in this period.</p>'}

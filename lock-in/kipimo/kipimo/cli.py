@@ -7,7 +7,14 @@
   plan    AGENT_ID             print next week's curated posts
   lint    "post text"          check a post before publishing
   classify "comment text"      score buying intent of a comment or DM
-  handoff AGENT_ID             queue new leads for the (future) WhatsApp layer
+  handoff AGENT_ID             queue new consenting leads for WhatsApp handoff
+
+WhatsApp layer (dry run unless KIPIMO_WA_DRY_RUN=0; see README for env vars):
+  wa-agent AGENT_ID --phone 07.. --opt-in [--lang sw]   set an agent's alert number
+  wa-run                       queue, hand off and send everything due (cron: every minute)
+  wa-serve [--port 8080]       run the webhook locally (put HTTPS in front for Meta)
+  wa-templates [--submit]      print, or submit to Meta, the message templates
+  wa-demo                      scripted walk-through of the whole flow, nothing sent
 """
 
 from __future__ import annotations
@@ -77,6 +84,18 @@ def main(argv: list[str] | None = None) -> int:
     lt.add_argument("--insurer", default=None)
     cl = sub.add_parser("classify")
     cl.add_argument("text")
+    wa = sub.add_parser("wa-agent")
+    wa.add_argument("agent_id")
+    wa.add_argument("--phone", required=True)
+    wa.add_argument("--opt-in", action="store_true",
+                    help="the agent agreed to receive lead alerts on WhatsApp")
+    wa.add_argument("--lang", choices=["en", "sw"], default=None)
+    sub.add_parser("wa-run")
+    ws = sub.add_parser("wa-serve")
+    ws.add_argument("--port", type=int, default=8080)
+    wt = sub.add_parser("wa-templates")
+    wt.add_argument("--submit", action="store_true")
+    sub.add_parser("wa-demo")
 
     a = ap.parse_args(argv)
 
@@ -89,6 +108,25 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "classify":
         r = classify(a.text)
         print(f"{r.label} score={r.score} product={r.product} cues={', '.join(r.cues)}")
+        return 0
+
+    if a.cmd == "wa-demo":
+        from .whatsapp.demo import run
+        print("\n".join(run()))
+        return 0
+    if a.cmd == "wa-templates":
+        import json
+
+        from .whatsapp.client import CloudClient
+        from .whatsapp.config import WAConfig
+        from .whatsapp.templates import all_submissions
+        defs = all_submissions()
+        if not a.submit:
+            print(json.dumps(defs, indent=2, ensure_ascii=False))
+            return 0
+        client = CloudClient(WAConfig.from_env())
+        for d in defs:
+            print(d["name"], d["language"], client.submit_template(d))
         return 0
 
     if a.cmd == "demo":
@@ -129,6 +167,46 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  [{f.severity}] {f.detail}")
     elif a.cmd == "handoff":
         print(enqueue(conn, a.agent_id))
+    elif a.cmd == "wa-agent":
+        from .whatsapp.phone import normalize_ke
+        if not normalize_ke(a.phone):
+            print("not a valid Kenyan mobile number")
+            return 1
+        sets, args = ["whatsapp_phone=?"], [a.phone]
+        if a.opt_in:
+            sets.append("wa_opt_in=1")
+        if a.lang:
+            sets.append("wa_language=?")
+            args.append(a.lang)
+        cur = conn.execute(f"UPDATE agents SET {', '.join(sets)} WHERE agent_id=?",
+                           [*args, a.agent_id])
+        conn.commit()
+        print("updated" if cur.rowcount else "no such agent")
+    elif a.cmd == "wa-run":
+        from .leads.handoff import dispatch
+        from .whatsapp.client import CloudClient, RecordingTransport
+        from .whatsapp.config import WAConfig
+        from .whatsapp.sequence import WhatsAppChannel, run_due
+        cfg = WAConfig.from_env()
+        client = CloudClient(cfg)
+        queued = {r[0]: enqueue(conn, r[0]) for r in conn.execute("SELECT agent_id FROM agents")}
+        handed = dispatch(conn, WhatsAppChannel(conn, cfg))
+        ran = run_due(conn, client, cfg)
+        print("queued:", queued, "| handed off:", handed, "| steps:", dict(ran))
+        if isinstance(client.transport, RecordingTransport):
+            print(f"DRY RUN: {len(client.transport.sent)} message(s) recorded, none sent.")
+    elif a.cmd == "wa-serve":
+        from wsgiref.simple_server import make_server
+
+        from .whatsapp.client import CloudClient
+        from .whatsapp.config import WAConfig
+        from .whatsapp.webhook import make_app
+        cfg = WAConfig.from_env()
+        if not cfg.app_secret:
+            print("warning: KIPIMO_WA_APP_SECRET not set, every POST will be rejected")
+        app = make_app(lambda: connect(a.db), CloudClient(cfg), cfg)
+        print(f"webhook on http://127.0.0.1:{a.port}/webhook (dry run: {cfg.dry_run})")
+        make_server("127.0.0.1", a.port, app).serve_forever()
     return 0
 
 

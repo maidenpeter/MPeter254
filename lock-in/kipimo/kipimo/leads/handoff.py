@@ -1,8 +1,9 @@
-"""Lead handoff outbox: the seam for the later WhatsApp layer.
+"""Lead handoff outbox: the seam between analytics and outbound channels.
 
-Today this only queues leads in `handoff_outbox`. When the WhatsApp layer is
-built, implement a Channel whose `send` calls the WhatsApp Business Platform,
-and run `dispatch`. Analytics code never changes.
+`enqueue` queues new leads in `handoff_outbox`; `dispatch` hands pending ones
+to a Channel. The WhatsApp channel lives in kipimo/whatsapp (WhatsAppChannel):
+it schedules the acknowledgement, agent alert and reminders. "sent" in the
+outbox means handed to the channel; per-message status is in wa_messages.
 
 Consent gate: a lead is queued for outbound messaging only if it has an
 explicit marketing opt-in (consent_marketing = 1) and a phone number. Leads
@@ -29,7 +30,7 @@ class Channel(Protocol):
 
 
 class NullChannel:
-    """Records intent to send; sends nothing. Placeholder until WhatsApp is built."""
+    """Sends nothing and reports failure. Useful in tests."""
 
     name = "whatsapp"
 

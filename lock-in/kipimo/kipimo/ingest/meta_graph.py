@@ -12,6 +12,7 @@ Before production:
   (effective for all versions from 21 April 2025) in favour of `views`.
   Metric names keep moving: check the Instagram Platform changelog and set
   MEDIA_METRICS accordingly. The API version is configurable for that reason.
+* Timestamps are converted to naive EAT, the convention across Kipimo.
 * Comment author usernames are personal data. Store them only to reply, and
   apply the same retention as leads.
 
@@ -27,12 +28,14 @@ import os
 import sqlite3
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from ..content.taxonomy import tag_pillar, tag_product
 from ..db import upsert
 from ..leads.intent import classify
 
+EAT = timezone(timedelta(hours=3))
 GRAPH_VERSION = os.environ.get("KIPIMO_GRAPH_VERSION", "v23.0")
 BASE = f"https://graph.facebook.com/{GRAPH_VERSION}"
 MEDIA_FIELDS = "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count"
@@ -40,6 +43,14 @@ MEDIA_METRICS = os.environ.get("KIPIMO_IG_MEDIA_METRICS",
                                "reach,views,saved,shares,total_interactions")
 
 Fetch = Callable[[str], dict]
+
+
+def _to_eat(ts: str | None) -> str:
+    """Graph timestamps look like 2026-12-01T10:00:00+0000. Kipimo stores naive EAT."""
+    if not ts:
+        return ""
+    dt = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S%z")
+    return dt.astimezone(EAT).replace(tzinfo=None).isoformat()
 
 
 def _http_get(url: str) -> dict:
@@ -71,7 +82,7 @@ def sync_instagram(conn: sqlite3.Connection, agent_id: str, ig_user_id: str, tok
                              else m.get("media_type"), "image")
         upsert(conn, "posts", {
             "agent_id": agent_id, "platform": "instagram", "post_id": m["id"],
-            "posted_at": m.get("timestamp", "").replace("+0000", ""),
+            "posted_at": _to_eat(m.get("timestamp")),
             "format": fmt, "pillar": tag_pillar(caption), "product": tag_product(caption),
             "caption": caption, "reach": int(metrics.get("reach", 0)),
             "views": int(metrics.get("views", 0)), "likes": int(m.get("like_count", 0)),
@@ -85,7 +96,7 @@ def sync_instagram(conn: sqlite3.Connection, agent_id: str, ig_user_id: str, tok
                 res = classify(c.get("text", ""))
                 upsert(conn, "comments", {
                     "agent_id": agent_id, "platform": "instagram", "post_id": m["id"],
-                    "comment_id": c["id"], "created_at": c.get("timestamp", "").replace("+0000", ""),
+                    "comment_id": c["id"], "created_at": _to_eat(c.get("timestamp")),
                     "author_handle": c.get("username"), "text": c.get("text"),
                     "intent_label": res.label, "intent_score": res.score,
                     "product_guess": res.product})

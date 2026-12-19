@@ -92,10 +92,66 @@ CREATE TABLE IF NOT EXISTS handoff_outbox (
     UNIQUE (agent_id, lead_id, channel)
 );
 
+-- WhatsApp layer. Every message in or out, keyed by WhatsApp message id
+-- (wamid). `body` is personal data. Timestamps are naive EAT like the rest.
+CREATE TABLE IF NOT EXISTS wa_messages (
+    wamid       TEXT PRIMARY KEY,
+    direction   TEXT NOT NULL,       -- out | in
+    wa_id       TEXT NOT NULL,       -- the other party, digits only, e.g. 2547XXXXXXXX
+    role        TEXT,                -- lead | agent | unknown
+    agent_id    TEXT,
+    lead_id     TEXT,
+    kind        TEXT,                -- template | text | interactive | button
+    template    TEXT,
+    body        TEXT,
+    action_id   INTEGER,
+    status      TEXT,                -- accepted | sent | delivered | read | failed | received
+    error       TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT
+);
+
+-- Scheduled steps of each lead's handoff sequence. Conditions are re-checked
+-- when a step runs, so a reminder for a lead who was called in the meantime
+-- is skipped, not sent.
+CREATE TABLE IF NOT EXISTS wa_actions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id    TEXT NOT NULL,
+    lead_id     TEXT NOT NULL,
+    action      TEXT NOT NULL,       -- lead_ack | agent_alert | agent_reminder
+    due_at      TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',  -- pending | done | skipped | blocked | failed
+    attempts    INTEGER DEFAULT 0,
+    reason      TEXT,
+    wamid       TEXT,
+    created_at  TEXT,
+    done_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_wa_msgs_party ON wa_messages(wa_id, direction, created_at);
+CREATE INDEX IF NOT EXISTS ix_wa_actions_due ON wa_actions(status, due_at);
 CREATE INDEX IF NOT EXISTS ix_posts_agent_time ON posts(agent_id, posted_at);
 CREATE INDEX IF NOT EXISTS ix_leads_agent_time ON leads(agent_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_comments_post ON comments(agent_id, post_id);
 """
+
+
+# Columns added after v0.1. connect() adds any that an older database lacks.
+MIGRATIONS = [
+    ("agents", "whatsapp_phone", "TEXT"),            # agent's own WhatsApp number
+    ("agents", "wa_opt_in", "INTEGER DEFAULT 0"),    # agent agreed to lead alerts on WhatsApp
+    ("agents", "wa_language", "TEXT DEFAULT 'en'"),  # language for lead-facing templates: en | sw
+    ("leads", "wa_id", "TEXT"),                      # normalised WhatsApp id, set at handoff
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, col, ddl in MIGRATIONS:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_leads_wa ON leads(wa_id)")
+    conn.commit()
 
 
 def connect(path: str | Path = "kipimo.db") -> sqlite3.Connection:
@@ -103,6 +159,7 @@ def connect(path: str | Path = "kipimo.db") -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 

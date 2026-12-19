@@ -18,7 +18,7 @@ from ..db import upsert
 from ..leads.intent import classify
 
 INT_COLS = {"reach", "views", "likes", "comments", "shares", "saves", "link_clicks",
-            "profile_visits", "dms", "followers", "consent_marketing"}
+            "profile_visits", "dms", "followers", "consent_marketing", "wa_opt_in"}
 FLOAT_COLS = {"premium_kes"}
 
 

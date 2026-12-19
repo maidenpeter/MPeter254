@@ -31,7 +31,7 @@ Python 3.10+, no third-party dependencies (pytest for tests).
 ```bash
 cd lock-in/kipimo
 python3 -m kipimo.cli demo              # synthetic data -> out/report_DEMO-*.html
-python3 -m pytest -q                    # 30 tests
+python3 -m pytest -q                    # 67 tests
 
 # real data
 python3 -m kipimo.cli import data/sample   # or your own folder of CSVs
@@ -40,7 +40,14 @@ python3 -m kipimo.cli report AG001 --link https://your-quote-form
 python3 -m kipimo.cli plan AG001
 python3 -m kipimo.cli lint "Guaranteed lowest price on motor cover!"
 python3 -m kipimo.cli classify "Niko interested, bei ni ngapi?"
-python3 -m kipimo.cli handoff AG001     # queue leads for the future WhatsApp layer
+python3 -m kipimo.cli handoff AG001     # queue consenting leads for WhatsApp
+
+# WhatsApp handoff (dry run by default: nothing is sent)
+python3 -m kipimo.cli wa-demo           # scripted walk-through of the whole flow
+python3 -m kipimo.cli wa-agent AG001 --phone 0712345678 --opt-in --lang sw
+python3 -m kipimo.cli wa-run            # cron, every minute
+python3 -m kipimo.cli wa-serve          # webhook, local
+python3 -m kipimo.cli wa-templates      # template definitions for Meta
 ```
 
 The demo has three fictional agents, each built with a known weak point
@@ -61,7 +68,7 @@ reach -> engagement -> buying intent -> lead captured -> contacted -> quoted -> 
 | Engagement | engagements / reach | better hooks, local stories, agent on camera |
 | Buying intent | clicks + DMs + buying comments / engagements | one clear call to action per post |
 | Lead capture | leads / buying signals | reply within the hour, one short capture form |
-| Follow-up | contacted / leads | speed to lead (the WhatsApp layer's job) |
+| Follow-up | contacted / leads | speed to lead: the WhatsApp handoff |
 | Quoting | quoted / contacted | qualification script, rate cards ready |
 | Closing | won / quoted | follow-up cadence, instalment options |
 
@@ -110,13 +117,96 @@ used.
   matching, so leads trace back to the post that produced them.
 * Consent is stored per lead and shown on the report.
 
-## WhatsApp layer (later)
+## WhatsApp handoff
 
-`leads/handoff.py` is the seam. New leads are queued in `handoff_outbox`
-today; only leads with explicit marketing consent and a phone number become
-`pending`, the rest are `blocked_no_consent`. Consent is re-checked at send
-time. Building the layer means writing one `Channel` class against the
-WhatsApp Business Platform. Nothing in analytics changes.
+The follow-up leak is usually the costliest: leads ask, then wait hours for a
+call. The handoff gets the agent onto every consenting lead within minutes,
+and the agent's button taps feed the funnel directly.
+
+```
+lead captured (consent + Kenyan mobile)
+  t+0       lead:  "Hi Jane, thanks for asking about motor cover. Demo Agent, an
+                   IRA-licensed agent for Example Insurance, will contact you
+                   shortly. Reply STOP to stop these messages."  [Chat with your agent]
+  t+0       agent: "New lead: Jane asked about motor cover from your Instagram post.
+                   Phone: 07..."  [Chat with lead] [Called] [No answer] [Not interested]
+  t+60 min  agent: reminder, only if not yet marked contacted
+  t+4 h     agent: second reminder, same condition
+```
+
+| Agent taps | Effect |
+|---|---|
+| Called | `first_contact_at` set, status `contacted`, reminders cancelled |
+| No answer | reminder rebooked in 2 hours |
+| Not interested | status `lost`, reminders cancelled |
+
+Lead replies are forwarded to the agent, and the lead gets one auto-reply per
+24 hours pointing them to the agent's own WhatsApp. STOP, ACHA, SIMAMISHA,
+UNSUBSCRIBE or CANCEL from anyone withdraws consent on every lead with that
+number, stops all pending steps and sends one confirmation.
+
+**Guards, re-checked at every step:** consent, opt-out, already contacted,
+quiet hours (21:00 to 07:00 EAT, waived only for a lead under 30 minutes old,
+who is mid-conversation), one template per lead per 24 hours, reminders less
+than 30 minutes apart collapsed into one, three attempts with backoff on
+errors, button taps accepted only from the agent's registered number,
+duplicate webhook deliveries processed once, and every webhook POST checked
+against its HMAC signature (no app secret means every POST is rejected).
+
+Inside the 24-hour window that opens when a person messages us, it sends
+free-form text and reply buttons instead of templates.
+
+### Going live
+
+1. Meta Business Manager: verify the business, create a WhatsApp Business
+   Account, add a dedicated number (not one already on the WhatsApp app),
+   create a system user with a permanent token.
+2. Submit templates: `KIPIMO_WA_DRY_RUN=0 kipimo wa-templates --submit`, then
+   wait for approval in WhatsApp Manager. Meta decides the final category.
+3. Host `wa-serve` (or `kipimo.whatsapp.webhook.make_app` under any WSGI
+   server) behind HTTPS and register `https://<host>/webhook` with the verify
+   token. Subscribe to the `messages` field.
+4. Set each agent's number and opt-in: `kipimo wa-agent AG001 --phone ... --opt-in`.
+5. Cron `kipimo wa-run` every minute with `KIPIMO_WA_DRY_RUN=0`.
+
+| Variable | Purpose |
+|---|---|
+| `KIPIMO_WA_TOKEN` | system-user access token |
+| `KIPIMO_WA_PHONE_NUMBER_ID` | sending number's id |
+| `KIPIMO_WA_WABA_ID` | WhatsApp Business Account id (template submission) |
+| `KIPIMO_WA_APP_SECRET` | webhook signature check |
+| `KIPIMO_WA_VERIFY_TOKEN` | webhook handshake |
+| `KIPIMO_WA_DRY_RUN` | `1` (default) records instead of sending; `0` to go live |
+| `KIPIMO_GRAPH_VERSION` | default `v23.0`; check Meta's changelog |
+| `KIPIMO_WA_REMINDER_MINUTES` | default `60,240` |
+| `KIPIMO_WA_RETRY_MINUTES` | default `120` |
+| `KIPIMO_WA_QUIET_START`, `KIPIMO_WA_QUIET_END` | default `21`, `7` |
+| `KIPIMO_WA_BRAND` | name in opt-out confirmations, match the display name |
+
+### Things to settle before launch
+
+* **Consent wording.** The capture form's consent line must cover WhatsApp
+  messages and name who sends them, e.g. "I agree that Kipimo and my agent
+  may contact me about this quote by phone and WhatsApp. Reply STOP anytime."
+  Meta requires opt-in naming the business; the DPA requires a lawful basis
+  and an easy opt-out. One consent flag (`consent_marketing`) gates everything.
+* **Cross-border transfer.** Cloud API messages pass through Meta's servers
+  outside Kenya. The DPA (s.48) only allows transfers with appropriate
+  safeguards or where necessary, and ODPC issued cross-border transfer
+  guidance in 2026. Lead name, product and phone go to Meta; nothing else does.
+  Document the transfer basis in the privacy notice and the ODPC registration.
+* **One number for many agents.** Messages come from one Kipimo number on
+  behalf of many agents, with each agent named in the message. Meta's policy
+  expects the sender's identity to be clear; if review pushes back, the
+  alternative is each agent on their own number via Meta's Tech Provider
+  embedded signup. That is a bigger build.
+* **Pricing.** Meta charges per message (since July 2025). Utility templates
+  inside the 24-hour window were free, but Meta announced pricing changes for
+  utility and service messages from August and October 2026. Check the
+  current rate card for Kenya. The sequence keeps volume low: at most 2
+  templates at handoff plus up to 2 reminders per lead.
+* **Agent consent.** Agents opt in to alerts (`wa_opt_in`) at onboarding, and
+  can send STOP to turn alerts off.
 
 ## Getting data in
 
@@ -157,11 +247,16 @@ These are pointers from research on 19 Dec 2026, not legal advice.
 * Starter benchmarks are assumptions until cohort data exists.
 * Keyword taxonomies will mis-tag some captions and comments. Fine for
   pillar-level trends, not for judging single posts.
-* Store all timestamps in one timezone (EAT or UTC). The Graph adapter
-  writes UTC.
+* All timestamps are naive EAT (UTC+3). The Graph and WhatsApp code
+  convert on the way in; keep CSV imports in EAT too.
 * Leads with no `source_post_id` count in the funnel but not in pillar
   attribution.
 * Reports contain lead names and phone numbers. Send each one only to its agent.
+* The WhatsApp layer is tested end to end against recorded payloads and a
+  local signed webhook, not yet against Meta's live API.
+* A handoff that fails (agent not set up, bad number) stays failed in
+  `handoff_outbox`; it is not retried when the agent's number is added later.
+* Lead-facing templates exist in English and Swahili; agent-facing in English.
 
 ## Layout
 
@@ -174,7 +269,8 @@ kipimo/
   synth.py            synthetic demo data
   ingest/             csv_import.py, meta_graph.py
   content/            taxonomy, templates.json, library, compliance, recommend
-  leads/              intent, attribution, handoff (WhatsApp seam)
+  leads/              intent, attribution, handoff outbox
+  whatsapp/           config, phone, client, templates, sequence, webhook, demo
 data/sample/          CSV headers with example rows
 tests/                pytest suite
 ```
@@ -186,4 +282,8 @@ tests/                pytest suite
 * [EY on IRA draft regulations](https://taxnews.ey.com/news/2026-0409-kenyas-insurance-regulatory-authority-issues-draft-regulations-key-changes-and-implications), [Bowmans on proposed changes](https://bowmanslaw.com/insights/kenya-proposed-regulatory-changes-to-insurance-sector/)
 * [Data Protection (General) Regulations 2021, Kenya Law](https://new.kenyalaw.org/akn/ke/act/ln/2021/263), [ODPC copy](https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-GENERAL-REGULATIONS-2021-1.pdf)
 * [Registration Regulations 2021, Kenya Law](https://new.kenyalaw.org/akn/ke/act/ln/2021/265/eng@2022-12-31), [ODPC registration guidance](https://www.odpc.go.ke/wp-content/uploads/2024/02/ODPC-Guidance-Note-on-Registration-of-Data-Controllers-and-Data-Processors.pdf), [Clyde & Co on intermediaries as processors](https://www.clydeco.com/en/insights/2026/03/health-data-protection-in-kenya-strategic-complian)
+* [WhatsApp pricing](https://developers.facebook.com/docs/whatsapp/pricing), [announced 2026 pricing updates](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/deprecated/)
+* [WhatsApp opt-in requirements](https://developers.facebook.com/docs/whatsapp/overview/getting-opt-in), [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/)
+* [Webhook endpoint and signatures](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint), [signature verification notes](https://hookdeck.com/webhooks/whatsapp/verify)
+* [Data Protection Act 2019 (ODPC copy)](https://www.odpc.go.ke/wp-content/uploads/2024/02/TheDataProtectionAct__No24of2019.pdf), [ODPC cross-border transfer guidance](https://www.odpc.go.ke/wp-content/uploads/2026/04/Guidance-Note-on-Cross-border-Data-Transfers.pdf), [Covington on the guidance](https://www.insideprivacy.com/cross-border-transfers/kenya-issues-new-cross-border-data-transfer-guidance-familiar-concepts-but-important-local-differences/)
 * [Instagram media insights reference](https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights/), [Graph API v22.0 changelog](https://developers.facebook.com/docs/graph-api/changelog/version22.0)
