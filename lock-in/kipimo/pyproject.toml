@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kipimo"
+version = "0.1.0"
+description = "Social media analytics, curated posts and lead tracking for insurance agents"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+kipimo = "kipimo.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kipimo*"]
+
+[tool.setuptools.package-data]
+"kipimo.content" = ["templates.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

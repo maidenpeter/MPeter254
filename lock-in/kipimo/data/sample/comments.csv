@@ -1,0 +1,4 @@
+agent_id,platform,post_id,comment_id,created_at,author_handle,text
+AG001,instagram,ig-001,c-001,2026-12-01T19:02:00,example_handle_1,Bei ni ngapi kwa Probox?
+AG001,instagram,ig-001,c-002,2026-12-01T20:15:00,example_handle_2,Insurance hawalipi claims
+AG001,facebook,fb-001,c-003,2026-12-03T13:00:00,example_handle_3,Well explained
