@@ -38,12 +38,15 @@ class NullChannel:
         return False, "channel not implemented yet"
 
 
-def enqueue(conn: sqlite3.Connection, agent_id: str, channel: str = "whatsapp") -> dict[str, int]:
+def enqueue(conn: sqlite3.Connection, agent_id: str, channel: str = "whatsapp",
+            lead_id: str | None = None) -> dict[str, int]:
+    """Queue new leads (or just `lead_id`) not already in the outbox for `channel`."""
     rows = conn.execute(
         """SELECT * FROM leads WHERE agent_id=? AND status='new'
            AND lead_id NOT IN (SELECT lead_id FROM handoff_outbox
-                               WHERE agent_id=? AND channel=?)""",
-        (agent_id, agent_id, channel)).fetchall()
+                               WHERE agent_id=? AND channel=?)
+           AND (? IS NULL OR lead_id=?)""",
+        (agent_id, agent_id, channel, lead_id, lead_id)).fetchall()
     counts = {"pending": 0, "blocked_no_consent": 0}
     for r in rows:
         ok = bool(r["consent_marketing"]) and bool(r["phone"])
@@ -64,7 +67,7 @@ def enqueue(conn: sqlite3.Connection, agent_id: str, channel: str = "whatsapp") 
 
 def dispatch(conn: sqlite3.Connection, ch: Channel, limit: int = 50) -> dict[str, int]:
     rows = conn.execute(
-        """SELECT o.id, o.payload, l.* FROM handoff_outbox o
+        """SELECT o.id AS outbox_id, o.payload, l.* FROM handoff_outbox o
            JOIN leads l ON l.agent_id=o.agent_id AND l.lead_id=o.lead_id
            WHERE o.status='pending' AND o.channel=? LIMIT ?""", (ch.name, limit)).fetchall()
     counts = {"sent": 0, "failed": 0}
@@ -72,11 +75,11 @@ def dispatch(conn: sqlite3.Connection, ch: Channel, limit: int = 50) -> dict[str
         # Re-check consent at send time: the lead may have opted out since queueing.
         if not r["consent_marketing"] or r["status"] == "opted_out":
             conn.execute("UPDATE handoff_outbox SET status='blocked_no_consent' WHERE id=?",
-                         (r["id"],))
+                         (r["outbox_id"],))
             continue
         ok, reason = ch.send(dict(r), json.loads(r["payload"]))
         conn.execute("UPDATE handoff_outbox SET status=?, reason=? WHERE id=?",
-                     ("sent" if ok else "failed", reason, r["id"]))
+                     ("sent" if ok else "failed", reason, r["outbox_id"]))
         counts["sent" if ok else "failed"] += 1
     conn.commit()
     return counts

@@ -15,6 +15,9 @@ WhatsApp layer (dry run unless KIPIMO_WA_DRY_RUN=0; see README for env vars):
   wa-serve [--port 8080]       run the webhook locally (put HTTPS in front for Meta)
   wa-templates [--submit]      print, or submit to Meta, the message templates
   wa-demo                      scripted walk-through of the whole flow, nothing sent
+
+Web UI:
+  ui [--demo] [--port 8000]    local dashboard at http://127.0.0.1:8000
 """
 
 from __future__ import annotations
@@ -96,6 +99,9 @@ def main(argv: list[str] | None = None) -> int:
     wt = sub.add_parser("wa-templates")
     wt.add_argument("--submit", action="store_true")
     sub.add_parser("wa-demo")
+    ui = sub.add_parser("ui")
+    ui.add_argument("--port", type=int, default=8000)
+    ui.add_argument("--demo", action="store_true", help="fresh synthetic database in out/")
 
     a = ap.parse_args(argv)
 
@@ -110,6 +116,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{r.label} score={r.score} product={r.product} cues={', '.join(r.cues)}")
         return 0
 
+    if a.cmd == "ui":
+        from .web import seed_demo, serve
+        if a.demo:
+            from .funnel import latest_date
+            from .whatsapp.config import now_eat
+            db_path = seed_demo("out")
+            # Synthetic data ends on a fixed date; run the demo clock from there.
+            offset = latest_date(connect(db_path)) - now_eat()
+            serve(db_path, a.port, synthetic=True, clock=lambda: now_eat() + offset)
+        else:
+            serve(a.db, a.port)
+        return 0
     if a.cmd == "wa-demo":
         from .whatsapp.demo import run
         print("\n".join(run()))

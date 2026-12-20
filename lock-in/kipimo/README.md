@@ -31,7 +31,8 @@ Python 3.10+, no third-party dependencies (pytest for tests).
 ```bash
 cd lock-in/kipimo
 python3 -m kipimo.cli demo              # synthetic data -> out/report_DEMO-*.html
-python3 -m pytest -q                    # 67 tests
+python3 -m kipimo.cli ui --demo         # web dashboard -> http://127.0.0.1:8000
+python3 -m pytest -q                    # 84 tests
 
 # real data
 python3 -m kipimo.cli import data/sample   # or your own folder of CSVs
@@ -53,6 +54,38 @@ python3 -m kipimo.cli wa-templates      # template definitions for Meta
 The demo has three fictional agents, each built with a known weak point
 (slow follow-up, no calls to action, low reach). The engine finds all three;
 `tests/test_funnel.py` asserts it.
+
+## Dashboard
+
+A local web app over the same database, standard library only.
+
+```bash
+python3 -m kipimo.cli ui --demo          # fresh synthetic database, out/ui_demo.db
+python3 -m kipimo.cli ui                 # your kipimo.db
+python3 -m kipimo.cli ui --port 8080
+```
+
+| Page | What it does |
+|---|---|
+| Agents (`/`) | Every agent's biggest leak, leads, share contacted, median time to first call, wins, premium |
+| Dashboard | The agent's report: leak, funnel against benchmark, content, objections |
+| Leads | Add a lead (with a consent box), filter by status, mark Called, Quoted, Won (with KES premium) or Lost. Each row shows its WhatsApp handoff state |
+| Next week's posts | The curated plan, one Copy button per post, tracking links from a quote form URL |
+| WhatsApp | Agent alert number, language and opt-in, a button to hand off new leads and send what is due, scheduled steps, message log |
+| Post checker | Runs the compliance linter on a draft post and the intent scorer on a comment |
+
+Adding a lead with consent hands it off on WhatsApp straight away (dry run
+unless `KIPIMO_WA_DRY_RUN=0`). Marking a lead cancels its pending reminders.
+The same app answers the WhatsApp webhook at `/webhook`.
+
+In `--demo` mode the clock is set to the end of the synthetic data, so lead
+ages read as they would on the day the data ends.
+
+No login. It binds to 127.0.0.1 for one operator on one machine, refuses any
+request whose Host is not localhost (DNS rebinding) and any form POST from
+another origin (a web page in the same browser submitting forms here). Pages
+show lead names and phone numbers, so add authentication, HTTPS and per-agent
+access before putting it in front of agents or on a server.
 
 ## How the diagnosis works
 
@@ -266,6 +299,7 @@ kipimo/
   db.py               SQLite schema (personal data only in leads and comments)
   funnel.py           funnel, credibility weighting, bottleneck
   report.py           HTML report
+  web.py              local web dashboard (WSGI)
   synth.py            synthetic demo data
   ingest/             csv_import.py, meta_graph.py
   content/            taxonomy, templates.json, library, compliance, recommend

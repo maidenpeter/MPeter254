@@ -61,7 +61,7 @@ td.r,th.r{text-align:right}
 .bmark{position:absolute;transform:translateX(-50%);font-size:12px;color:var(--text-2);white-space:nowrap}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .scroll td,.scroll th{white-space:nowrap}
-.scroll td.wrap{white-space:normal;min-width:200px}
+.scroll td.wrapcell{white-space:normal;min-width:200px}
 .tile.wide{grid-column:span 2}
 .post{background:var(--surface-2);border-radius:var(--r);padding:var(--s3);margin:var(--s3) 0}
 .post pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:var(--s2) 0 0}
@@ -296,7 +296,7 @@ with little data they lean on the benchmark, so one lucky week does not mislead.
 {_wa_section(conn, agent_id, start, end)}
 
 <h2>Recent buying comments: reply, then move to DM</h2>
-{'<div class="scroll"><table><thead><tr><th>Comment</th><th>Platform</th><th>When</th></tr></thead><tbody>' + ''.join(f"<tr><td class=wrap>{E(r['text'])}</td><td>{E(r['platform'])}</td><td class=num>{E(r['created_at'][:16].replace('T', ' '))}</td></tr>" for r in hot_unreplied) + '</tbody></table></div>' if hot_unreplied else '<p class="note">No buying comments logged in this period.</p>'}
+{'<div class="scroll"><table><thead><tr><th>Comment</th><th>Platform</th><th>When</th></tr></thead><tbody>' + ''.join(f"<tr><td class=wrapcell>{E(r['text'])}</td><td>{E(r['platform'])}</td><td class=num>{E(r['created_at'][:16].replace('T', ' '))}</td></tr>" for r in hot_unreplied) + '</tbody></table></div>' if hot_unreplied else '<p class="note">No buying comments logged in this period.</p>'}
 
 <h2>Which content brings buyers</h2>
 <p class="note">Buying signals (clicks, DMs, buying comments, plus 3 per captured lead) per 1,000 people reached,
@@ -304,7 +304,7 @@ credibility-weighted. Likes are not counted.</p>
 {_pillar_chart(why['pillar_stats'])}
 
 <h2>Objections people are raising</h2>
-{'<div class="scroll"><table><thead><tr><th>Comment</th><th class=r>Times</th></tr></thead><tbody>' + ''.join(f"<tr><td class=wrap>{E(r['text'])}</td><td class=r>{r['n']}</td></tr>" for r in objections) + '</tbody></table></div><p class="note">Answer these publicly. Each one is a myth-busting post waiting to be made.</p>' if objections else '<p class="note">No objections logged.</p>'}
+{'<div class="scroll"><table><thead><tr><th>Comment</th><th class=r>Times</th></tr></thead><tbody>' + ''.join(f"<tr><td class=wrapcell>{E(r['text'])}</td><td class=r>{r['n']}</td></tr>" for r in objections) + '</tbody></table></div><p class="note">Answer these publicly. Each one is a myth-busting post waiting to be made.</p>' if objections else '<p class="note">No objections logged.</p>'}
 
 <h2>Next week: {len(plan)} posts</h2>
 <p class="note">Slots go to the pillars that have brought you buyers, with room to test others.
