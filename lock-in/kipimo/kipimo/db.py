@@ -128,6 +128,25 @@ CREATE TABLE IF NOT EXISTS wa_actions (
     done_at     TEXT
 );
 
+-- Dashboard logins. An agent account sees only its own agent_id; admin sees all.
+-- Passwords are scrypt hashes; sessions store a hash of the cookie token, never the token.
+CREATE TABLE IF NOT EXISTS users (
+    username     TEXT PRIMARY KEY,
+    pw_hash      TEXT NOT NULL,
+    role         TEXT NOT NULL CHECK (role IN ('admin', 'agent')),
+    agent_id     TEXT,
+    created_at   TEXT,
+    failed       INTEGER DEFAULT 0,  -- consecutive failed logins
+    locked_until TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    username    TEXT NOT NULL,
+    created_at  TEXT,
+    expires_at  TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS ix_wa_msgs_party ON wa_messages(wa_id, direction, created_at);
 CREATE INDEX IF NOT EXISTS ix_wa_actions_due ON wa_actions(status, due_at);
 CREATE INDEX IF NOT EXISTS ix_posts_agent_time ON posts(agent_id, posted_at);

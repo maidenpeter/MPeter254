@@ -32,7 +32,7 @@ Python 3.10+, no third-party dependencies (pytest for tests).
 cd lock-in/kipimo
 python3 -m kipimo.cli demo              # synthetic data -> out/report_DEMO-*.html
 python3 -m kipimo.cli ui --demo         # web dashboard -> http://127.0.0.1:8000
-python3 -m pytest -q                    # 84 tests
+python3 -m pytest -q                    # 98 tests
 
 # real data
 python3 -m kipimo.cli import data/sample   # or your own folder of CSVs
@@ -60,16 +60,21 @@ The demo has three fictional agents, each built with a known weak point
 A local web app over the same database, standard library only.
 
 ```bash
-python3 -m kipimo.cli ui --demo          # fresh synthetic database, out/ui_demo.db
+python3 -m kipimo.cli ui --demo          # fresh synthetic database, out/ui_demo.db, demo logins printed
 python3 -m kipimo.cli ui                 # your kipimo.db
 python3 -m kipimo.cli ui --port 8080
+
+python3 -m kipimo.cli user add marion --admin          # sees every agent
+python3 -m kipimo.cli user add wanjiku --agent AG001   # sees only AG001
+python3 -m kipimo.cli user list | remove NAME | passwd NAME
 ```
 
 | Page | What it does |
 |---|---|
+| Sign in | Username and password, once any account exists |
 | Agents (`/`) | Every agent's biggest leak, leads, share contacted, median time to first call, wins, premium |
 | Dashboard | The agent's report: leak, funnel against benchmark, content, objections |
-| Leads | Add a lead (with a consent box), filter by status, mark Called, Quoted, Won (with KES premium) or Lost. Each row shows its WhatsApp handoff state |
+| Leads | Add a lead (with a consent box), filter by status, mark Called, Quoted, Won (with KES premium) or Lost. Each row shows its WhatsApp handoff state; the phone number is tap-to-call with a WhatsApp chat link |
 | Next week's posts | The curated plan, one Copy button per post, tracking links from a quote form URL |
 | WhatsApp | Agent alert number, language and opt-in, a button to hand off new leads and send what is due, scheduled steps, message log |
 | Post checker | Runs the compliance linter on a draft post and the intent scorer on a comment |
@@ -81,11 +86,49 @@ The same app answers the WhatsApp webhook at `/webhook`.
 In `--demo` mode the clock is set to the end of the synthetic data, so lead
 ages read as they would on the day the data ends.
 
-No login. It binds to 127.0.0.1 for one operator on one machine, refuses any
-request whose Host is not localhost (DNS rebinding) and any form POST from
-another origin (a web page in the same browser submitting forms here). Pages
-show lead names and phone numbers, so add authentication, HTTPS and per-agent
-access before putting it in front of agents or on a server.
+### Accounts and access
+
+With no accounts the dashboard is open, but only to requests addressed to
+localhost: one operator on one machine. Once any account exists, every page
+needs a login.
+
+* An `agent` account sees only its own agent. Other agents' pages and posts to
+  them return 403. An `admin` sees everything.
+* Passwords: at least 10 characters, stored as scrypt hashes. Five wrong tries
+  lock the account for 15 minutes.
+* Sessions last 7 days. The cookie is HttpOnly and SameSite=Lax; the database
+  keeps only a SHA-256 of the token, so a copy of the database cannot be used
+  to log in. `user passwd` signs out every session of that user.
+* Requests are refused unless the Host is localhost, an IP address, or a name in
+  `KIPIMO_ALLOWED_HOSTS` (comma separated). That blocks DNS rebinding. Form posts
+  from another origin are refused.
+
+### On a phone
+
+On the same Wi-Fi, for testing:
+
+```bash
+python3 -m kipimo.cli ui --host 0.0.0.0   # prints http://<laptop-ip>:8000 for the phone
+```
+
+It refuses to listen beyond the laptop until an account exists. This is plain
+HTTP: anyone on the network can read passwords and lead details in transit, so
+keep it to your own network and test data. For real agents, run it on a server
+behind HTTPS (a reverse proxy such as Caddy or nginx), set
+`KIPIMO_ALLOWED_HOSTS` to the domain, and start it with `--secure-cookies`.
+Where that server sits is a data-protection decision: see the DPA s.48
+cross-border note under "Things to settle before launch".
+
+Leads pages switch to one card per lead on narrow screens.
+
+### Phone demo without a server
+
+`tools/build_phone_demo.py` writes `out/phone/`: a page that runs this package
+unchanged in the browser through Pyodide (Python compiled to WebAssembly), on
+synthetic data, with demo logins shown on the sign-in page. Nothing leaves the
+browser, no WhatsApp message is sent, and reloading starts fresh. The first load
+downloads up to 14 MB (about half that compressed). It is for showing the
+product, never for real leads.
 
 ## How the diagnosis works
 
@@ -299,7 +342,8 @@ kipimo/
   db.py               SQLite schema (personal data only in leads and comments)
   funnel.py           funnel, credibility weighting, bottleneck
   report.py           HTML report
-  web.py              local web dashboard (WSGI)
+  web.py              web dashboard (WSGI)
+  auth.py             accounts, password hashing, sessions
   synth.py            synthetic demo data
   ingest/             csv_import.py, meta_graph.py
   content/            taxonomy, templates.json, library, compliance, recommend
@@ -307,6 +351,7 @@ kipimo/
   whatsapp/           config, phone, client, templates, sequence, webhook, demo
 data/sample/          CSV headers with example rows
 tests/                pytest suite
+tools/                build_phone_demo.py, phone_demo.html (in-browser demo)
 ```
 
 ## Sources

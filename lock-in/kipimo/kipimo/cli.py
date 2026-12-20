@@ -17,7 +17,10 @@ WhatsApp layer (dry run unless KIPIMO_WA_DRY_RUN=0; see README for env vars):
   wa-demo                      scripted walk-through of the whole flow, nothing sent
 
 Web UI:
-  ui [--demo] [--port 8000]    local dashboard at http://127.0.0.1:8000
+  ui [--demo] [--port 8000] [--host 0.0.0.0] [--secure-cookies]
+                               dashboard at http://127.0.0.1:8000 (--host to reach it from a phone)
+  user add NAME (--admin | --agent AGENT_ID)   create a login (password asked twice)
+  user list | user remove NAME | user passwd NAME
 """
 
 from __future__ import annotations
@@ -66,6 +69,43 @@ def _print_funnel(res) -> None:
         print(f"note: {n}")
 
 
+def _read_password(from_stdin: bool) -> str:
+    if from_stdin:
+        return sys.stdin.readline().rstrip("\n")
+    import getpass
+    pw = getpass.getpass("Password (10+ characters): ")
+    if getpass.getpass("Again: ") != pw:
+        raise SystemExit("Passwords do not match.")
+    return pw
+
+
+def _user_cmd(a) -> int:
+    from . import auth
+    conn = connect(a.db)
+    if a.action == "list":
+        for r in auth.list_users(conn):
+            lock = f"  locked until {r['locked_until']}" if r["locked_until"] else ""
+            print(f"{r['username']:<20} {r['role']:<6} {r['agent_id'] or '':<12} {r['created_at'] or ''}{lock}")
+        return 0
+    if not a.username:
+        raise SystemExit("username required")
+    try:
+        if a.action == "add":
+            if not (a.admin or a.agent):
+                raise SystemExit("give --admin or --agent AGENT_ID")
+            u = auth.add_user(conn, a.username, _read_password(a.password_stdin),
+                              "admin" if a.admin else "agent", a.agent)
+            print(f"created {u.role} {u.username}" + (f" for {u.agent_id}" if u.agent_id else ""))
+        elif a.action == "passwd":
+            auth.set_password(conn, a.username, _read_password(a.password_stdin))
+            print("password changed; existing sessions signed out")
+        elif a.action == "remove":
+            print("removed" if auth.remove_user(conn, a.username) else "no such user")
+    except ValueError as e:
+        raise SystemExit(str(e))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="kipimo", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -102,6 +142,16 @@ def main(argv: list[str] | None = None) -> int:
     ui = sub.add_parser("ui")
     ui.add_argument("--port", type=int, default=8000)
     ui.add_argument("--demo", action="store_true", help="fresh synthetic database in out/")
+    ui.add_argument("--host", default="127.0.0.1",
+                    help="0.0.0.0 to reach it from other devices (needs at least one user)")
+    ui.add_argument("--secure-cookies", action="store_true", help="set when served behind HTTPS")
+    us = sub.add_parser("user")
+    us.add_argument("action", choices=["add", "list", "remove", "passwd"])
+    us.add_argument("username", nargs="?")
+    role = us.add_mutually_exclusive_group()
+    role.add_argument("--admin", action="store_true")
+    role.add_argument("--agent", metavar="AGENT_ID")
+    us.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
 
     a = ap.parse_args(argv)
 
@@ -118,16 +168,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "ui":
         from .web import seed_demo, serve
+        opts = dict(host=a.host, secure_cookies=a.secure_cookies)
         if a.demo:
             from .funnel import latest_date
             from .whatsapp.config import now_eat
-            db_path = seed_demo("out")
+            db_path, logins = seed_demo("out")
             # Synthetic data ends on a fixed date; run the demo clock from there.
             offset = latest_date(connect(db_path)) - now_eat()
-            serve(db_path, a.port, synthetic=True, clock=lambda: now_eat() + offset)
+            serve(db_path, a.port, synthetic=True, clock=lambda: now_eat() + offset,
+                  demo_logins=logins, **opts)
         else:
-            serve(a.db, a.port)
+            serve(a.db, a.port, **opts)
         return 0
+    if a.cmd == "user":
+        return _user_cmd(a)
     if a.cmd == "wa-demo":
         from .whatsapp.demo import run
         print("\n".join(run()))

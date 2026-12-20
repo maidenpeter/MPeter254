@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kipimo phone demo</title>
+<meta name="claude:search" content="A working demo of Kipimo, a dashboard for insurance agents that finds where their social media funnel loses business, tracks leads and hands them off on WhatsApp. Sign in as an admin or an agent, add and update leads, copy curated posts and check a post for misleading claims. It runs in the browser on synthetic data and looks like a simple mobile web app.">
+<style id="app-css"></style>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+#boot{max-width:420px;margin:0 auto;padding:56px 20px}
+#boot h1{font-size:34px;line-height:1.05;margin:0 0 8px}
+#boot p{margin:0 0 20px;opacity:.75}
+#boot ol{padding-left:20px;margin:0}
+#boot li{margin:6px 0;opacity:.45}
+#boot li.on{opacity:1;font-weight:600}
+#boot li.done{opacity:.8}
+#boot li.done::after{content:" done";font-weight:400;opacity:.6}
+#boot .err{color:#c62828;font-weight:600;opacity:1}
+#demo-note{font-size:13px;opacity:.7;text-align:center;padding:16px 16px 28px}
+</style>
+</head>
+<body>
+<div id="boot">
+  <h1>Kipimo</h1>
+  <p>Starting the demo. The first load downloads up to 14 MB, so give it a moment on mobile data.</p>
+  <ol id="steps">
+    <li>Python runtime</li>
+    <li>Database and password libraries</li>
+    <li>Kipimo code</li>
+    <li>Synthetic agents, posts and leads</li>
+  </ol>
+</div>
+<div id="app" hidden></div>
+<p id="demo-note" hidden>Demo on synthetic data. It runs only in this browser: nothing is sent anywhere, no WhatsApp message goes out, and reloading starts fresh.</p>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js"></script>
+<script>
+{
+const IDX = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/";
+const steps = [...document.querySelectorAll("#steps li")];
+const app = document.getElementById("app");
+const css = document.getElementById("app-css");
+let handle = null, current = "/";
+
+function step(i) {
+  steps.forEach((li, j) => { li.className = j < i ? "done" : j === i ? "on" : ""; });
+}
+
+function fail(e) {
+  const li = document.createElement("li");
+  li.className = "err";
+  li.textContent = "Could not start: " + (e && e.message ? e.message.split("\n").slice(-2).join(" ") : e);
+  document.getElementById("steps").append(li);
+}
+
+function render(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  css.textContent = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n");
+  document.title = doc.title;
+  document.body.className = doc.body.className;
+  app.innerHTML = doc.body.innerHTML;
+  for (const old of app.querySelectorAll("script")) {
+    const s = document.createElement("script");
+    s.textContent = "{" + old.textContent + "}";
+    old.replaceWith(s);
+  }
+  window.scrollTo(0, 0);
+}
+
+function go(method, path, body) {
+  for (let hops = 0; hops < 5; hops++) {
+    const r = handle(method, path, body || "");
+    const [status, loc, html] = r.toJs();
+    r.destroy();
+    if (status.startsWith("303") && loc) { method = "GET"; body = ""; path = loc; continue; }
+    current = path;
+    render(html);
+    return;
+  }
+}
+
+function local(href) {
+  const u = new URL(href, "http://kipimo.local" + current);
+  return u.host === "kipimo.local" ? u.pathname + u.search : null;
+}
+
+app.addEventListener("click", e => {
+  const a = e.target.closest("a[href]");
+  if (!a) return;
+  const p = local(a.getAttribute("href"));
+  if (p === null) return;            // tel:, wa.me and other sites open normally
+  e.preventDefault();
+  go("GET", p);
+});
+
+app.addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target;
+  const data = new URLSearchParams(new FormData(f, e.submitter)).toString();
+  const action = local(f.getAttribute("action") || current) || current;
+  if ((f.getAttribute("method") || "get").toLowerCase() === "post") go("POST", action, data);
+  else go("GET", action.split("?")[0] + (data ? "?" + data : ""));
+});
+
+async function boot() {
+  step(0);
+  if (typeof loadPyodide === "undefined")
+    throw new Error("The Python runtime did not download. Check your connection and reload the page.");
+  const py = await loadPyodide({ indexURL: IDX });
+  step(1);
+  await py.loadPackage(["sqlite3", "hashlib"]);
+  step(2);
+  const files = await (await fetch("kipimo.json")).json();
+  for (const [path, text] of Object.entries(files)) {
+    const full = "/home/pyodide/" + path;
+    py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
+    py.FS.writeFile(full, text);
+  }
+  step(3);
+  await new Promise(r => setTimeout(r, 30));
+  py.runPython(`
+import sys
+sys.path.insert(0, "/home/pyodide")
+from kipimo.db import connect
+from kipimo.funnel import latest_date
+from kipimo.web import UI, seed_demo
+from kipimo.whatsapp.config import WAConfig, now_eat
+
+_db, _logins = seed_demo("/tmp/kipimo", logins={"admin": "admin-demo-2026", "demo-a": "agent-demo-2026"})
+_offset = latest_date(connect(_db)) - now_eat()
+_app = UI(_db, cfg=WAConfig(dry_run=True), synthetic=True, demo_logins=_logins,
+          clock=lambda: now_eat() + _offset)
+_jar = {}
+
+def handle(method, path, body):
+    import io
+    path, _, qs = path.partition("?")
+    data = body.encode()
+    env = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": qs,
+           "HTTP_HOST": "127.0.0.1", "wsgi.url_scheme": "http",
+           "CONTENT_LENGTH": str(len(data)), "wsgi.input": io.BytesIO(data),
+           "HTTP_COOKIE": "; ".join(f"{k}={v}" for k, v in _jar.items())}
+    out = {}
+    def start(status, headers):
+        out["status"], out["headers"] = status, headers
+    html = b"".join(_app(env, start)).decode()
+    loc = ""
+    for k, v in out["headers"]:
+        if k == "Set-Cookie":
+            name, val = v.split(";")[0].split("=", 1)
+            if "Max-Age=0" in v:
+                _jar.pop(name, None)
+            else:
+                _jar[name] = val
+        elif k == "Location":
+            loc = v
+    return [out["status"], loc, html]
+`);
+  handle = py.globals.get("handle");
+  document.getElementById("boot").hidden = true;
+  app.hidden = false;
+  document.getElementById("demo-note").hidden = false;
+  go("GET", "/");
+}
+
+boot().catch(fail);
+}
+</script>
+</body>
+</html>

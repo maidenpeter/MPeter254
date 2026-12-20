@@ -3,7 +3,8 @@
     python3 -m kipimo.cli ui --demo      # synthetic data, http://127.0.0.1:8000
 
 Pages
-  /                         all agents: biggest leak, leads, speed, wins
+  /login                    sign in (once any user exists)
+  /                         all agents: biggest leak, leads, speed, wins (admin)
   /agent/<id>               the agent's dashboard (same content as the HTML report)
   /agent/<id>/leads         lead inbox: add a lead, mark called / quoted / won / lost
   /agent/<id>/posts         next week's curated posts, copy to clipboard
@@ -11,24 +12,33 @@ Pages
   /check                    post checker and comment intent scorer
   /webhook                  WhatsApp webhook (same app as `wa-serve`)
 
-No login: it binds to 127.0.0.1 and is for one operator on one machine.
-Add authentication before exposing it to agents or the internet: pages show
-lead names and phone numbers. Requests must carry a localhost Host header
-(blocks DNS rebinding) and POSTs from another origin are refused (blocks a
-web page in the same browser from submitting forms here).
+Access
+  Once a user exists (`kipimo user add`), every page needs a login. An agent
+  account sees only its own agent; an admin sees all. With no users the app is
+  open, but only to requests addressed to localhost (one operator, one machine).
+
+  Requests are refused unless their Host is localhost, an IP address, or a name
+  in KIPIMO_ALLOWED_HOSTS (blocks DNS rebinding), and form POSTs from another
+  origin are refused (blocks a web page in the same browser posting here).
+  Plain HTTP on a shared network exposes passwords: put HTTPS in front of it
+  for anything beyond a test on your own Wi-Fi, and pass --secure-cookies.
 """
 
 from __future__ import annotations
 
+import contextvars
 import html
+import ipaddress
+import os
 import re
+from http.cookies import SimpleCookie
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import report
+from . import auth, report
 from .content.compliance import is_publishable, lint
 from .content.recommend import weekly_plan
 from .content.taxonomy import PRODUCTS
@@ -75,6 +85,24 @@ summary{cursor:pointer;font-weight:600}
 .filters a{font-size:13px;padding:2px 10px;border-radius:12px;border:1px solid var(--line);text-decoration:none;color:var(--text-2)}
 .filters a.on{border-color:var(--accent);color:var(--text);font-weight:600}
 .leak{font-weight:600}
+.top .who{margin-left:auto;font-size:13px;color:var(--text-2);display:flex;gap:var(--s2);align-items:center}
+.login{max-width:380px;margin:var(--s6, 48px) auto}
+.login .form{grid-template-columns:1fr}
+.login input{font-size:16px;padding:10px}
+.tel{white-space:nowrap}
+.tel a{margin-right:8px}
+@media(max-width:640px){
+ input,select,textarea{font-size:16px}
+ button{padding:8px 12px;font-size:14px}
+ .stack table{font-size:14px}
+ .stack thead{display:none}
+ .stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}
+ .stack td{display:flow-root;border:0;padding:3px 0 3px 7em;text-align:start;white-space:normal}
+ .stack td::before{content:attr(data-l);float:left;width:6.5em;margin-left:-7em;color:var(--text-2);font-size:12px}
+ .stack td:empty{display:none}
+ .stack .actions{flex-wrap:wrap;gap:6px}
+ .top .who{margin-left:0;width:100%}
+}
 """
 
 COPY_JS = """
@@ -90,10 +118,36 @@ def _clip(text: str | None, n: int = 160) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
-def page(title: str, body: str, nav: str = "", flash: str | None = None) -> str:
-    top = (f'<nav class="top"><span class="brand">Kipimo</span>'
-           f'<a href="/" class="{"on" if nav == "agents" else ""}">Agents</a>'
-           f'<a href="/check" class="{"on" if nav == "check" else ""}">Post checker</a></nav>')
+_user: contextvars.ContextVar[auth.User | None] = contextvars.ContextVar("kipimo_user", default=None)
+
+
+def _td(label: str, inner: str, cls: str = "") -> str:
+    """Table cell that carries its column name, shown beside the value on a phone."""
+    return f'<td data-l="{E(label)}"{f" class={cls}" if cls else ""}>{inner}</td>'
+
+
+def phone_links(phone: str | None) -> str:
+    wa = normalize_ke(phone)
+    if not wa:
+        return E(phone or "")
+    return (f'<span class=tel><a href="tel:+{wa}">{E(phone)}</a>'
+            f'<a href="https://wa.me/{wa}" target="_blank" rel="noopener">WhatsApp</a></span>')
+
+
+def page(title: str, body: str, nav: str = "", flash: str | None = None, bare: bool = False) -> str:
+    user = _user.get()
+    if bare:
+        links = ""
+    elif user and not user.is_admin:
+        links = (f'<a href="/agent/{quote(user.agent_id or "")}" class="{"on" if nav == "agents" else ""}">'
+                 f'My dashboard</a>')
+    else:
+        links = f'<a href="/" class="{"on" if nav == "agents" else ""}">Agents</a>'
+    if not bare:
+        links += f'<a href="/check" class="{"on" if nav == "check" else ""}">Post checker</a>'
+    who = (f'<span class="who">{E(user.username)}<form class="inline" method="post" action="/logout">'
+           f'<button>Sign out</button></form></span>' if user and not bare else "")
+    top = f'<nav class="top"><span class="brand">Kipimo</span>{links}{who}</nav>'
     fl = f'<div class="flash" role="status">{E(flash)}</div>' if flash else ""
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -108,7 +162,9 @@ def agent_header(agent, tab: str) -> str:
             ("/whatsapp", "WhatsApp")]
     links = "".join(f'<a href="/agent/{aid}{p}" class="{"on" if p == tab else ""}">{lbl}</a>'
                     for p, lbl in tabs)
-    return (f'<p class="crumb"><a href="/">Agents</a> /</p>'
+    user = _user.get()
+    crumb = '<p class="crumb"><a href="/">Agents</a> /</p>' if user is None or user.is_admin else '<p class="crumb"></p>'
+    return (crumb +
             f'<div class="page-title">{E(agent["name"])}</div>'
             f'<p class="meta">{E(agent["insurer"] or "")} · {E(agent["county"] or "")}</p>'
             f'<nav class="sub">{links}</nav>')
@@ -121,11 +177,24 @@ def _host_name(netloc: str) -> str:
     return (urlsplit(f"//{netloc}").hostname or "").lower()
 
 
-def same_origin_local(environ) -> str | None:
-    """Reason to refuse the request, or None when it comes from this machine's UI."""
+def _is_ip(name: str) -> bool:
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def request_refusal(environ, allowed_hosts: frozenset[str] = frozenset()) -> str | None:
+    """Reason to refuse the request, or None.
+
+    DNS rebinding needs an attacker's domain name in the Host header, so a Host
+    that is localhost, an IP literal or a configured name is safe to serve.
+    """
     host = environ.get("HTTP_HOST") or ""
-    if _host_name(host) not in LOCAL_HOSTS:
-        return "Host must be localhost"
+    name = _host_name(host)
+    if not (name in LOCAL_HOSTS or _is_ip(name) or name in allowed_hosts):
+        return "unknown Host; add it to KIPIMO_ALLOWED_HOSTS"
     if environ.get("REQUEST_METHOD") == "POST":
         origin = environ.get("HTTP_ORIGIN")
         if origin and urlsplit(origin).netloc.lower() != host.lower():
@@ -135,8 +204,14 @@ def same_origin_local(environ) -> str | None:
 
 class UI:
     def __init__(self, db_path: str | Path, cfg: WAConfig | None = None,
-                 clock: Callable[[], datetime] = now_eat, synthetic: bool = False):
+                 clock: Callable[[], datetime] = now_eat, synthetic: bool = False,
+                 allowed_hosts: set[str] | None = None, secure_cookies: bool = False,
+                 demo_logins: dict[str, str] | None = None):
         self.db_path = str(db_path)
+        env_hosts = {h.strip().lower() for h in os.environ.get("KIPIMO_ALLOWED_HOSTS", "").split(",") if h.strip()}
+        self.allowed_hosts = frozenset(env_hosts | {h.lower() for h in (allowed_hosts or ())})
+        self.secure_cookies = secure_cookies
+        self.demo_logins = demo_logins or {}
         self.cfg = cfg or WAConfig.from_env()
         self.client = CloudClient(self.cfg)
         self.clock = clock
@@ -162,11 +237,12 @@ class UI:
             med = res.speed["median_hours_to_first_contact"]
             leak = STAGE_LABELS[res.bottleneck] if res.bottleneck else "none"
             rows.append(
-                f'<tr><td><a href="/agent/{quote(a["agent_id"])}">{E(a["name"])}</a></td>'
-                f'<td>{E(a["county"] or "")}</td><td class="leak">{E(leak)}</td>'
-                f'<td class=r>{c["leads"]}</td><td class=r>{report._fmt(c["contacted"] / c["leads"], pct=True) if c["leads"] else "n/a"}</td>'
-                f'<td class=r>{"n/a" if med is None else f"{med:.1f} h"}</td>'
-                f'<td class=r>{c["won"]}</td><td class=r>{report._fmt(prem)}</td></tr>')
+                '<tr>' + _td("Agent", f'<a href="/agent/{quote(a["agent_id"])}">{E(a["name"])}</a>')
+                + _td("County", E(a["county"] or "")) + _td("Biggest leak", E(leak), "leak")
+                + _td("Leads", str(c["leads"]), "r")
+                + _td("Contacted", report._fmt(c["contacted"] / c["leads"], pct=True) if c["leads"] else "n/a", "r")
+                + _td("Time to call", "n/a" if med is None else f"{med:.1f} h", "r")
+                + _td("Won", str(c["won"]), "r") + _td("Premium KES", report._fmt(prem), "r") + '</tr>')
         tiles = [(report._fmt(len(rows)), "agents"), (report._fmt(tot["leads"]), "leads, 30 days"),
                  (report._fmt(tot["contacted"] / tot["leads"], pct=True) if tot["leads"] else "n/a",
                   "leads contacted"),
@@ -178,7 +254,7 @@ class UI:
         body = (f'{banner}<div class="page-title" style="margin-top:var(--s4)">Agents</div>'
                 f'<p class="meta">Last 30 days: {E(start.date().isoformat())} to {E((end - timedelta(days=1)).date().isoformat())}</p>'
                 f'<div class="tiles">{tiles_html}</div>'
-                '<div class="scroll"><table><thead><tr><th>Agent</th><th>County</th><th>Biggest leak</th>'
+                '<div class="scroll stack"><table><thead><tr><th>Agent</th><th>County</th><th>Biggest leak</th>'
                 '<th class=r>Leads</th><th class=r>Contacted</th><th class=r>Time to call</th>'
                 '<th class=r>Won</th><th class=r>Premium KES</th></tr></thead><tbody>'
                 + "".join(rows) + '</tbody></table></div>'
@@ -239,14 +315,15 @@ class UI:
             wa_txt = {"sent": "handed off", "pending": "queued", "blocked_no_consent": "no consent",
                       "failed": "not started"}.get(wa, "" if r["consent_marketing"] else "no consent")
             out.append(
-                f'<tr><td class=num>{E(r["created_at"][5:16].replace("T", " "))}</td>'
-                f'<td class=wrapcell>{E(r["name"] or r["lead_id"])}</td><td class=num>{E(r["phone"] or "")}</td>'
-                f'<td>{E((r["product_interest"] or "").replace("_", " "))}'
-                f'<div class="note">{E((r["source_platform"] or "").replace("_", " "))}</div></td>'
-                f'<td><span class="pill {E(r["status"])}">{E(r["status"].replace("_", " "))}</span>'
-                f'<div class="note" title="{E(r["wa_reason"] or "")}">{E(("WhatsApp: " + wa_txt) if wa_txt else "")}</div></td>'
-                f'<td>{E(timing)}</td>'
-                f'<td><div class="actions">{"".join(acts)}</div></td></tr>')
+                '<tr>' + _td("Created", E(r["created_at"][5:16].replace("T", " ")), "num")
+                + _td("Name", E(r["name"] or r["lead_id"]), "wrapcell")
+                + _td("Phone", phone_links(r["phone"]), "num")
+                + _td("Product", f'{E((r["product_interest"] or "").replace("_", " "))}'
+                      f'<div class="note">{E((r["source_platform"] or "").replace("_", " "))}</div>')
+                + _td("Status", f'<span class="pill {E(r["status"])}">{E(r["status"].replace("_", " "))}</span>'
+                      f'<div class="note" title="{E(r["wa_reason"] or "")}">{E(("WhatsApp: " + wa_txt) if wa_txt else "")}</div>')
+                + _td("Speed", E(timing))
+                + _td("Update", f'<div class="actions">{"".join(acts)}</div>' if acts else "") + '</tr>')
         products = "".join(f'<option value="{p}">{p.replace("_", " ")}</option>' for p in PRODUCTS)
         add = f"""<details{' open' if not rows else ''}><summary>Add a lead</summary>
 <form class="form" method="post" action="/agent/{quote(aid)}/leads">
@@ -262,7 +339,7 @@ class UI:
 quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></label>
 <div><button class="primary">Save lead</button></div></form></details>"""
         body = (agent_header(agent, "/leads") + add + f'<div class="filters">{fl}</div>'
-                + ('<div class="scroll"><table><thead><tr><th>Created</th><th>Name</th><th>Phone</th>'
+                + ('<div class="scroll stack"><table><thead><tr><th>Created</th><th>Name</th><th>Phone</th>'
                    '<th>Product</th><th>Status</th><th>Speed</th><th>Update</th></tr></thead><tbody>' + "".join(out)
                    + '</tbody></table></div>' if out else '<p class="note">No leads in this view.</p>'))
         return page(f"Leads: {agent['name']}", body, "agents", q.get("msg"))
@@ -318,21 +395,22 @@ quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></labe
                   f'does this every minute.</p><form method="post" action="/agent/{quote(aid)}/whatsapp/run">'
                   f'<button>Hand off new leads and send what is due</button></form>')
         pend = "".join(
-            f'<tr><td>{E(r["action"].replace("_", " "))}</td><td class=wrapcell>{E(r["name"] or r["lead_id"])}</td>'
-            f'<td class=num>{E(r["due_at"][:16].replace("T", " "))}</td><td>{E(r["reason"] or "")}</td></tr>'
+            '<tr>' + _td("Step", E(r["action"].replace("_", " "))) + _td("Lead", E(r["name"] or r["lead_id"]), "wrapcell")
+            + _td("Due", E(r["due_at"][:16].replace("T", " ")), "num") + _td("Note", E(r["reason"] or "")) + '</tr>'
             for r in acts)
         log = "".join(
-            f'<tr><td class=num>{E(r["created_at"][5:16].replace("T", " "))}</td>'
-            f'<td>{"to" if r["direction"] == "out" else "from"} {E(r["role"] or "")}</td>'
-            f'<td>{E(r["template"] or r["kind"] or "")}</td><td class=wrapcell>{E(_clip(r["body"]))}</td>'
-            f'<td>{E(r["status"] or "")}{" " + E(r["error"]) if r["error"] else ""}</td></tr>' for r in msgs)
+            '<tr>' + _td("When", E(r["created_at"][5:16].replace("T", " ")), "num")
+            + _td("Direction", f'{"to" if r["direction"] == "out" else "from"} {E(r["role"] or "")}')
+            + _td("Message", E(r["template"] or r["kind"] or "")) + _td("Text", E(_clip(r["body"])), "wrapcell")
+            + _td("Status", f'{E(r["status"] or "")}{" " + E(r["error"]) if r["error"] else ""}') + '</tr>'
+            for r in msgs)
         body = (agent_header(agent, "/whatsapp") + settings + runner
                 + '<h2>Scheduled</h2>'
-                + ('<div class="scroll"><table><thead><tr><th>Step</th><th>Lead</th><th>Due</th><th>Note</th>'
+                + ('<div class="scroll stack"><table><thead><tr><th>Step</th><th>Lead</th><th>Due</th><th>Note</th>'
                    '</tr></thead><tbody>' + pend + '</tbody></table></div>' if pend
                    else '<p class="note">Nothing scheduled.</p>')
                 + '<h2>Message log</h2>'
-                + ('<div class="scroll"><table><thead><tr><th>When</th><th>Direction</th><th>Message</th>'
+                + ('<div class="scroll stack"><table><thead><tr><th>When</th><th>Direction</th><th>Message</th>'
                    '<th>Text</th><th>Status</th></tr></thead><tbody>' + log + '</tbody></table></div>' if log
                    else '<p class="note">No WhatsApp messages yet.</p>'))
         return page(f"WhatsApp: {agent['name']}", body, "agents", q.get("msg"))
@@ -442,13 +520,42 @@ quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></labe
         return (f"Handed off {handed.get('sent', 0)} lead(s), {handed.get('failed', 0)} could not start. "
                 f"Steps: {dict(ran) or 'nothing due'}.")
 
+    def login_page(self, username: str, nxt: str, msg: str | None) -> str:
+        demo = ""
+        if self.demo_logins:
+            rows = "".join(f"<li><code>{E(u)}</code> / <code>{E(pw)}</code></li>" for u, pw in self.demo_logins.items())
+            demo = f'<p class="note">Demo accounts (synthetic data):</p><ul class="note">{rows}</ul>'
+        body = f"""<div class="login"><div class="page-title">Sign in</div>
+<form class="form" method="post" action="/login">
+<input type="hidden" name="next" value="{E(nxt)}">
+<label>Username<input name="username" value="{E(username)}" autocomplete="username" autocapitalize="none" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<div><button class="primary">Sign in</button></div></form>{demo}</div>"""
+        return page("Sign in", body, flash=msg, bare=True)
+
     # ------------------------------------------------------------ WSGI
+
+    COOKIE = "kipimo_session"
+
+    def _token(self, environ) -> str | None:
+        jar = SimpleCookie()
+        try:
+            jar.load(environ.get("HTTP_COOKIE", ""))
+        except Exception:
+            return None
+        m = jar.get(self.COOKIE)
+        return m.value if m else None
+
+    def _cookie(self, environ, token: str, max_age: int) -> tuple[str, str]:
+        secure = self.secure_cookies or environ.get("wsgi.url_scheme") == "https"
+        return ("Set-Cookie", f"{self.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+                + ("; Secure" if secure else ""))
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "/")
         if path.rstrip("/") == "/webhook":
             return self.webhook(environ, start_response)
-        refused = same_origin_local(environ)
+        refused = request_refusal(environ, self.allowed_hosts)
         if refused:
             start_response("403 Forbidden", [("Content-Type", "text/plain")])
             return [f"refused: {refused}".encode()]
@@ -462,22 +569,52 @@ quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></labe
                 n = 0
             form = {k: v[0] for k, v in parse_qs(environ["wsgi.input"].read(n).decode("utf-8")).items()}
         conn = connect(self.db_path)
+        token = self._token(environ)
+        ctx = _user.set(auth.session_user(conn, token, self.clock()))
         try:
-            return self.route(conn, method, path, q, form, start_response)
+            return self.route(conn, method, path, q, form, start_response, environ, token)
         finally:
+            _user.reset(ctx)
             conn.close()
 
-    def route(self, conn, method, path, q, form, start_response):
+    def route(self, conn, method, path, q, form, start_response, environ=None, token=None):
+        environ = environ or {}
         def html_resp(body: str, status="200 OK"):
             data = body.encode("utf-8")
             start_response(status, [("Content-Type", "text/html; charset=utf-8"),
                                     ("Content-Length", str(len(data)))])
             return [data]
 
-        def redirect(to: str, msg: str):
+        def redirect(to: str, msg: str | None = None, headers=()):
             sep = "&" if "?" in to else "?"
-            start_response("303 See Other", [("Location", f"{to}{sep}msg={quote(msg)}")])
+            loc = to if msg is None else f"{to}{sep}msg={quote(msg)}"
+            start_response("303 See Other", [("Location", loc), *headers])
             return [b""]
+
+        user = _user.get()
+        users_exist = auth.has_users(conn)
+        if path == "/login":
+            if not users_exist:
+                return redirect("/")
+            if method == "POST":
+                tok, why = auth.login(conn, form.get("username", ""), form.get("password", ""), self.clock())
+                if tok:
+                    return redirect(_safe_next(form.get("next")), None,
+                                    [self._cookie(environ, tok, auth.SESSION_DAYS * 86400)])
+                return html_resp(self.login_page(form.get("username", ""), form.get("next", ""), why),
+                                 "401 Unauthorized")
+            return html_resp(self.login_page("", q.get("next", ""), q.get("msg")))
+        if path == "/logout" and method == "POST":
+            auth.logout(conn, token)
+            return redirect("/login", "Signed out.", [self._cookie(environ, "", 0)])
+        if users_exist and user is None:
+            return redirect(f"/login?next={quote(path)}" if method == "GET" else "/login")
+        if not users_exist and _host_name(environ.get("HTTP_HOST", "127.0.0.1")) not in LOCAL_HOSTS:
+            return html_resp(page("Sign in", "<p>No accounts yet. Create one on the server with "
+                                  "<code>kipimo user add</code> before opening Kipimo from another device.</p>",
+                                  bare=True), "403 Forbidden")
+        if user and not user.is_admin and path == "/":
+            return redirect(f"/agent/{quote(user.agent_id or '')}")
 
         if path == "/" and method == "GET":
             return html_resp(self.home(conn, q))
@@ -489,6 +626,9 @@ quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></labe
         from urllib.parse import unquote
         aid = unquote(m.group(1))
         agent = conn.execute("SELECT * FROM agents WHERE agent_id=?", (aid,)).fetchone()
+        if user and not user.can_see(aid):
+            return html_resp(page("Not allowed", "<p>This account can only open its own agent's pages.</p>"),
+                             "403 Forbidden")
         if not agent:
             return html_resp(page("Not found", "<p>No such agent.</p>"), "404 Not Found")
         sub = m.group(2) or ""
@@ -512,8 +652,19 @@ quote by phone and WhatsApp, and knows they can reply STOP anytime.</span></labe
         return [b"method not allowed"]
 
 
-def seed_demo(out_dir: str | Path = "out") -> Path:
-    """Synthetic database with one agent set up for WhatsApp, so every page has content."""
+def _safe_next(nxt: str | None) -> str:
+    """Only same-site paths, so the login form cannot bounce users to another site."""
+    if nxt and nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt:
+        return nxt
+    return "/"
+
+
+def seed_demo(out_dir: str | Path = "out", logins: dict[str, str] | None = None) -> tuple[Path, dict[str, str]]:
+    """Synthetic database with one agent set up for WhatsApp, so every page has content.
+
+    Creates an admin and a DEMO-A agent account; returns (database path, {username: password}).
+    """
+    import secrets
     from . import synth
     from .ingest.csv_import import import_folder
     out = Path(out_dir)
@@ -547,15 +698,48 @@ def seed_demo(out_dir: str | Path = "out") -> Path:
         enqueue(conn, aid)
     while dispatch(conn, WhatsAppChannel(conn, cfg, clock=lambda: end), limit=500).get("failed"):
         pass
+    logins = logins or {"admin": secrets.token_urlsafe(9), "demo-a": secrets.token_urlsafe(9)}
+    for username, pw in logins.items():
+        auth.add_user(conn, username, pw, "admin" if username == "admin" else "agent",
+                      None if username == "admin" else "DEMO-A", now=end)
     conn.commit()
     conn.close()
-    return db
+    return db, logins
+
+
+def _lan_ip() -> str | None:
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # no packet is sent; picks the outbound interface
+            return s.getsockname()[0]
+    except OSError:
+        return None
 
 
 def serve(db_path: str | Path, port: int = 8000, synthetic: bool = False,
-          clock: Callable[[], datetime] | None = None) -> None:
+          clock: Callable[[], datetime] | None = None, host: str = "127.0.0.1",
+          secure_cookies: bool = False, demo_logins: dict[str, str] | None = None) -> None:
     from wsgiref.simple_server import make_server
-    app = UI(db_path, synthetic=synthetic, clock=clock or now_eat)
+    local = host in LOCAL_HOSTS
+    if not local:
+        conn = connect(db_path)
+        try:
+            if not auth.has_users(conn):
+                raise SystemExit("Refusing to listen beyond this machine with no accounts. "
+                                 "Create one first: kipimo user add NAME --admin")
+        finally:
+            conn.close()
+    app = UI(db_path, synthetic=synthetic, clock=clock or now_eat, secure_cookies=secure_cookies,
+             demo_logins=demo_logins)
     print(f"Kipimo UI on http://127.0.0.1:{port}  (database: {db_path}, "
           f"WhatsApp {'dry run' if app.cfg.dry_run else 'LIVE'})")
-    make_server("127.0.0.1", port, app).serve_forever()
+    if not local:
+        ip = _lan_ip()
+        if ip:
+            print(f"On a phone on the same Wi-Fi: http://{ip}:{port}")
+        print("Plain HTTP: anyone on this network can read passwords and pages in transit. "
+              "Test only; use HTTPS for real agents.")
+    for u, pw in (demo_logins or {}).items():
+        print(f"  demo login  {u} / {pw}")
+    make_server(host, port, app).serve_forever()
