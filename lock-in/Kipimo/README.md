@@ -29,7 +29,7 @@ One report per agent, a single HTML file that opens offline on a phone:
 Python 3.10+, no third-party dependencies (pytest for tests).
 
 ```bash
-cd lock-in/kipimo
+cd lock-in/Kipimo
 python3 -m kipimo.cli demo              # synthetic data -> out/report_DEMO-*.html
 python3 -m kipimo.cli ui --demo         # web dashboard -> http://127.0.0.1:8000
 python3 -m pytest -q                    # 98 tests
