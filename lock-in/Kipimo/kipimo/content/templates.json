@@ -1,0 +1,227 @@
+[
+  {
+    "id": "edu-motor-excess",
+    "pillar": "education", "product": "motor", "format": "carousel", "language": "en",
+    "hook": "What is 'excess' on your motor policy, and why does it matter at claim time?",
+    "body": "Excess is the part of a claim you pay yourself before the insurer pays the rest. Many drivers only find out their excess after an accident. Check yours today: it is in your policy schedule.",
+    "cta_keyword": "EXCESS",
+    "cta": "Comment EXCESS and I will help you read your policy schedule.",
+    "months": []
+  },
+  {
+    "id": "edu-motor-tpo-vs-comp",
+    "pillar": "education", "product": "motor", "format": "reel", "language": "sw-en",
+    "hook": "Third party ama comprehensive: tofauti ni gani?",
+    "body": "Third party inacover damage au injury unayosababishia watu wengine. Comprehensive inaongeza cover ya gari lako mwenyewe: accident, wizi na moto, kulingana na terms za policy. Third party is the legal minimum. Comprehensive protects your own car too.",
+    "cta_keyword": "COVER",
+    "cta": "Comment COVER nikuelezee ipi inakufaa.",
+    "months": []
+  },
+  {
+    "id": "edu-boda-minimum",
+    "pillar": "education", "product": "motor", "format": "reel", "language": "sw-en",
+    "hook": "Boda owners: cover gani unahitaji kuwa barabarani?",
+    "body": "Third party cover is the legal minimum for any motor vehicle on Kenyan roads, motorcycles included. If the bike is your income, ask about cover for theft and your own damage too.",
+    "cta_keyword": "BODA",
+    "cta": "Comment BODA and I will share the options.",
+    "months": []
+  },
+  {
+    "id": "edu-accident-checklist",
+    "pillar": "education", "product": "motor", "format": "carousel", "language": "en",
+    "hook": "Just had an accident? Do these 5 things before anything else.",
+    "body": "1. Get everyone safe and call for help if anyone is hurt. 2. Report to the nearest police station and get an abstract. 3. Take clear photos of the scene and all vehicles. 4. Do not admit liability at the scene. 5. Notify your insurer as soon as possible; your policy states the deadline.",
+    "cta_keyword": "CHECKLIST",
+    "cta": "Save this post. Comment CHECKLIST and I will send it to you.",
+    "months": []
+  },
+  {
+    "id": "edu-medical-in-vs-out",
+    "pillar": "education", "product": "medical", "format": "carousel", "language": "en",
+    "hook": "Inpatient vs outpatient cover: which one do you actually have?",
+    "body": "Inpatient covers admission: when you are admitted to hospital. Outpatient covers visits where you go home the same day: consultations, lab tests, prescribed medicine. Many people have one and assume they have both.",
+    "cta_keyword": "AFYA",
+    "cta": "Comment AFYA and I will check what your family cover includes.",
+    "months": []
+  },
+  {
+    "id": "edu-medical-waiting-period",
+    "pillar": "education", "product": "medical", "format": "image", "language": "en",
+    "hook": "Bought medical cover yesterday, claim denied today? Meet the waiting period.",
+    "body": "Many medical covers have waiting periods for some benefits, such as maternity or pre-existing conditions. It is written in the policy. Ask about it before you buy, not at the hospital.",
+    "cta_keyword": "WAITING",
+    "cta": "Comment WAITING and I will explain how it works on the covers I offer.",
+    "months": []
+  },
+  {
+    "id": "edu-life-term",
+    "pillar": "education", "product": "life", "format": "reel", "language": "en",
+    "hook": "Life cover is not only for old people.",
+    "body": "Term life cover pays an agreed amount to your family if you die during the policy term. If people depend on your income, school fees, rent, a loan, that is who it protects. Premiums are generally lower when you are younger and healthier.",
+    "cta_keyword": "FAMILY",
+    "cta": "Comment FAMILY and I will walk you through it.",
+    "months": [1]
+  },
+  {
+    "id": "edu-renewal-check",
+    "pillar": "education", "product": null, "format": "carousel", "language": "en",
+    "hook": "Renewing your cover? Check these 3 things first.",
+    "body": "1. Is the value insured still right? Cars and stock change in value. 2. Has anything changed: new dependants, new business premises, modifications? 3. Did you claim last year, and how does that affect this year? Renewal is the best time to fix gaps.",
+    "cta_keyword": "RENEW",
+    "cta": "Comment RENEW and tell me when your cover expires.",
+    "months": []
+  },
+  {
+    "id": "myth-hawalipi",
+    "pillar": "myth_busting", "product": null, "format": "reel", "language": "sw-en",
+    "hook": "\"Insurance hawalipi.\" Hii ndio sababu claims nyingi hukataliwa.",
+    "body": "The most common reasons a claim is declined: details were not disclosed when buying, the policy had lapsed, the loss is outside what the policy covers, or it was reported late. Read your cover, disclose fully, report early.",
+    "cta_keyword": "SWALI",
+    "cta": "Uko na swali kuhusu claim? Comment SWALI.",
+    "months": []
+  },
+  {
+    "id": "myth-bado-kijana",
+    "pillar": "myth_busting", "product": "medical", "format": "reel", "language": "sw-en",
+    "hook": "\"Mimi bado ni kijana, sihitaji bima.\"",
+    "body": "Accidents and illness do not check your age. Covers are often cheaper when you are young and healthy, and some benefits have waiting periods, so starting early matters.",
+    "cta_keyword": "KIJANA",
+    "cta": "Comment KIJANA nikuonyeshe options za bei poa.",
+    "months": []
+  },
+  {
+    "id": "claims-story-motor",
+    "pillar": "claims_story", "product": "motor", "format": "carousel", "language": "en",
+    "hook": "A client's car was hit while parked. Here is how the claim went, step by step.",
+    "body": "[Use only with the client's written consent. Never show plate numbers, phone numbers or ID details.] Day 1: reported to police and insurer. Day 2: assessor inspected the car. Then: repair at an approved garage. Share what the client paid (their excess) and what the insurer paid, in ranges if the client prefers.",
+    "cta_keyword": "CLAIM",
+    "cta": "Comment CLAIM if you want to know how claims work on your cover.",
+    "months": []
+  },
+  {
+    "id": "testimonial-client",
+    "pillar": "testimonial", "product": null, "format": "image", "language": "en",
+    "hook": "What one client said after their claim was settled.",
+    "body": "[Quote the client in their own words, with written consent. First name only, or none.]",
+    "cta_keyword": "BIMA",
+    "cta": "Comment BIMA if you want the same peace of mind.",
+    "months": []
+  },
+  {
+    "id": "seasonal-rains-motor",
+    "pillar": "seasonal", "product": "motor", "format": "reel", "language": "sw-en",
+    "hook": "Mvua imeanza. Je, cover yako inacover flood damage?",
+    "body": "Not every motor policy treats flood and water damage the same way. Check your policy wording before you drive through that flooded road.",
+    "cta_keyword": "MVUA",
+    "cta": "Comment MVUA nikuangalie policy yako.",
+    "months": [3, 4, 5, 10, 11]
+  },
+  {
+    "id": "seasonal-rains-home",
+    "pillar": "seasonal", "product": "home", "format": "image", "language": "en",
+    "hook": "Rainy season: is your home and what is inside it covered?",
+    "body": "A domestic package can cover the building, your contents, or both, depending on what you choose. Check whether flood and storm damage are included in yours.",
+    "cta_keyword": "NYUMBA",
+    "cta": "Comment NYUMBA and I will explain the options.",
+    "months": [3, 4, 5, 10, 11]
+  },
+  {
+    "id": "seasonal-karo-education",
+    "pillar": "seasonal", "product": "education", "format": "reel", "language": "sw-en",
+    "hook": "Karo season tena. Watoto wangesoma aje kama haungekuwepo?",
+    "body": "An education policy builds a fund for school fees, and many include cover so the plan continues if the parent dies. Benefits differ by insurer, so compare before you commit.",
+    "cta_keyword": "KARO",
+    "cta": "Comment KARO and I will share how it works.",
+    "months": [1, 5, 9]
+  },
+  {
+    "id": "seasonal-december-travel",
+    "pillar": "seasonal", "product": "motor", "format": "carousel", "language": "en",
+    "hook": "Driving upcountry this December? 3 checks before you leave.",
+    "body": "1. Is your motor cover valid for the whole trip? 2. Do you have roadside assistance or a tow number saved? 3. Flying abroad? Ask about travel cover; some visas require it.",
+    "cta_keyword": "SAFARI",
+    "cta": "Comment SAFARI and I will check your cover before you travel.",
+    "months": [12, 4, 8]
+  },
+  {
+    "id": "seasonal-december-home",
+    "pillar": "seasonal", "product": "home", "format": "image", "language": "en",
+    "hook": "Leaving the house empty for the holidays?",
+    "body": "Burglaries rise when homes stand empty. Many home policies also have conditions about how long a house can be left unoccupied. Check yours before you lock up.",
+    "cta_keyword": "HOME",
+    "cta": "Comment HOME and I will check the conditions on your policy.",
+    "months": [12, 4, 8]
+  },
+  {
+    "id": "product-last-expense",
+    "pillar": "product_spotlight", "product": "last_expense", "format": "image", "language": "sw-en",
+    "hook": "Last expense cover: msaada wa haraka wakati wa msiba.",
+    "body": "Last expense cover pays an agreed amount to help the family with funeral costs after a valid claim, so they are not forced into harambee or loans at the hardest time.",
+    "cta_keyword": "MSAADA",
+    "cta": "Comment MSAADA nikutumie details.",
+    "months": []
+  },
+  {
+    "id": "product-wiba-sme",
+    "pillar": "product_spotlight", "product": "wiba", "format": "carousel", "language": "en",
+    "hook": "You employ staff? This one is not optional.",
+    "body": "The Work Injury Benefits Act requires employers to insure their employees against work-related injury and disease. If someone gets hurt at work, WIBA cover is how the compensation gets paid.",
+    "cta_keyword": "WIBA",
+    "cta": "Comment WIBA and I will quote for your team size.",
+    "months": [1, 7]
+  },
+  {
+    "id": "product-duka-stock",
+    "pillar": "product_spotlight", "product": "business", "format": "reel", "language": "sw-en",
+    "hook": "Stock ya duka lako ndio savings zako. Iko insured?",
+    "body": "One fire or break-in can wipe out years of stock. Business cover can protect stock, equipment and premises against fire and burglary, depending on what you choose.",
+    "cta_keyword": "DUKA",
+    "cta": "Comment DUKA nikupe quote.",
+    "months": []
+  },
+  {
+    "id": "offer-payment-options",
+    "pillar": "offer", "product": null, "format": "image", "language": "en",
+    "hook": "Can't pay the full premium at once?",
+    "body": "Ask about payment options. Some covers can be paid in instalments through premium financing, depending on the insurer and the product.",
+    "cta_keyword": "POLE",
+    "cta": "Comment POLE and I will tell you what is available for your cover.",
+    "months": []
+  },
+  {
+    "id": "engage-budget-poll",
+    "pillar": "engagement", "product": null, "format": "image", "language": "en",
+    "hook": "Which would hurt your budget more this year?",
+    "body": "1. A hospital bill. 2. A car repair after an accident. 3. Losing your business stock. Comment 1, 2 or 3.",
+    "cta_keyword": null,
+    "cta": "Comment your number below.",
+    "months": []
+  },
+  {
+    "id": "engage-expiry-question",
+    "pillar": "engagement", "product": null, "format": "story", "language": "sw",
+    "hook": "Swali la leo: unajua policy yako inaisha lini?",
+    "body": "Watu wengi hawajui mpaka siku ya claim.",
+    "cta_keyword": "RENEW",
+    "cta": "Comment RENEW nikukumbushe kabla iishe.",
+    "months": []
+  },
+  {
+    "id": "brand-my-why",
+    "pillar": "personal_brand", "product": null, "format": "reel", "language": "en",
+    "hook": "Why I became an insurance agent.",
+    "body": "[Tell your real story in under 45 seconds: the moment you saw what being uninsured costs a family or a business. Be specific. Faces and real places beat stock photos.]",
+    "cta_keyword": null,
+    "cta": "Follow for simple insurance tips every week.",
+    "months": []
+  },
+  {
+    "id": "brand-day-in-life",
+    "pillar": "personal_brand", "product": null, "format": "reel", "language": "en",
+    "hook": "A day in my life as an insurance agent.",
+    "body": "[Show 4 to 6 real moments: a client visit, a claim follow-up, a quote on the phone. No client faces or documents without consent.]",
+    "cta_keyword": null,
+    "cta": "Questions about cover? Ask in the comments.",
+    "months": []
+  }
+]
